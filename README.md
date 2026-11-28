@@ -51,6 +51,9 @@ Add a server entry to your OpenCode config (`opencode.json`), adjusting paths an
         "BOOKS_DIRECTORY": "C:\\Users\\you\\Books",
         "EMBEDDING_BASE_URL": "https://opencode.ai/inference/openai/v1",
         "EMBEDDING_MODEL": "text-embedding-3-small"
+      },
+      "timeout": {
+        "execution": 3600000
       }
     }
   }
@@ -59,12 +62,22 @@ Add a server entry to your OpenCode config (`opencode.json`), adjusting paths an
 
 On macOS/Linux, set `command` to the venv Python executable and server path, and use your books directory. Keep secrets in the process environment rather than this config file.
 
+The one-hour execution timeout lets OpenCode finish local extraction for large libraries before returning an estimate. OpenCode timeouts use milliseconds; see its [MCP timeout docs](https://opencode.ai/docs/mcp-servers/#timeouts).
+
 ## Tools
 
 - `index_books(action="estimate")`: extract books locally and estimate token count/cost; does not call the embedding API.
 - `index_books(action="status")`: show indexed books.
 - `index_books(action="execute", confirm_cost=true, max_cost_usd=...)`: index only if the estimate is within the explicitly supplied ceiling.
 - `search_books(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts.
+
+## OpenCode skill
+
+The reusable skill is in `skills/software-literature/SKILL.md`. Copy it to your
+OpenCode skills directory (for example,
+`~/.config/opencode/skills/software-literature/SKILL.md`) to have OpenCode use
+the indexed books during software-development work. Ensure the MCP server name
+is `software-literature`, so the skill's tool reference resolves correctly.
 
 Cost estimate uses `EMBEDDING_PRICE_PER_MILLION_TOKENS` (default `$0.02`, OpenCode Console `text-embedding-3-small`). Set it to your provider's price; set to `0` for a free/local endpoint. The ceiling is a guard, not a guarantee of provider billing.
 
