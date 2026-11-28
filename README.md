@@ -61,10 +61,10 @@ On macOS/Linux, set `command` to the venv Python executable and server path, and
 
 ## Tools
 
-- `indexar(action="estimate")`: extract books locally and estimate token count/cost; does not call the embedding API.
-- `indexar(action="status")`: show indexed books.
-- `indexar(action="execute", confirm_cost=true, max_cost_usd=...)`: index only if the estimate is within the explicitly supplied ceiling.
-- `pesquisar(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts.
+- `index_books(action="estimate")`: extract books locally and estimate token count/cost; does not call the embedding API.
+- `index_books(action="status")`: show indexed books.
+- `index_books(action="execute", confirm_cost=true, max_cost_usd=...)`: index only if the estimate is within the explicitly supplied ceiling.
+- `search_books(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts.
 
 Cost estimate uses `EMBEDDING_PRICE_PER_MILLION_TOKENS` (default `$0.02`, OpenCode Console `text-embedding-3-small`). Set it to your provider's price; set to `0` for a free/local endpoint. The ceiling is a guard, not a guarantee of provider billing.
 
