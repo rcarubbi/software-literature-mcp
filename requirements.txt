@@ -1,0 +1,4 @@
+mcp==2.3.0
+numpy==2.3.5
+pypdf==6.21.4
+tiktoken==0.14.0
