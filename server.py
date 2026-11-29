@@ -30,6 +30,9 @@ from pypdf import PdfReader
 
 
 def default_data_dir() -> Path:
+    bundled_data_dir = Path(__file__).resolve().parent / "data"
+    if (bundled_data_dir / "index.sqlite3").is_file():
+        return bundled_data_dir
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "software-literature-mcp"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "software-literature-mcp"
@@ -38,26 +41,40 @@ def default_data_dir() -> Path:
 BOOKS_DIR = Path(os.environ.get("BOOKS_DIRECTORY", str(Path.home() / "Books"))).expanduser().resolve()
 DATA_DIR = Path(os.environ.get("LITERATURE_DATA_DIRECTORY", str(default_data_dir()))).expanduser().resolve()
 DB_PATH = DATA_DIR / "index.sqlite3"
+_BUNDLED_INDEX_EXISTS = (Path(__file__).resolve().parent / "data" / "index.sqlite3").is_file()
+EMBEDDING_PROVIDER = os.environ.get(
+    "EMBEDDING_PROVIDER", "local" if _BUNDLED_INDEX_EXISTS else "openai-compatible"
+).lower()
 EMBEDDING_BASE_URL = os.environ.get(
-    "EMBEDDING_BASE_URL", "https://opencode.ai/inference/openai/v1"
+    "EMBEDDING_BASE_URL",
+    "local" if EMBEDDING_PROVIDER == "local" else "https://opencode.ai/inference/openai/v1",
 ).rstrip("/")
 EMBEDDING_URL = f"{EMBEDDING_BASE_URL}/embeddings"
-EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "text-embedding-3-small")
+EMBEDDING_MODEL = os.environ.get(
+    "EMBEDDING_MODEL",
+    "BAAI/bge-small-en-v1.5" if EMBEDDING_PROVIDER == "local" else "text-embedding-3-small",
+)
 EMBEDDING_PRICE_PER_MILLION_TOKENS = float(
-    os.environ.get("EMBEDDING_PRICE_PER_MILLION_TOKENS", "0.02")
+    os.environ.get(
+        "EMBEDDING_PRICE_PER_MILLION_TOKENS",
+        "0" if EMBEDDING_PROVIDER == "local" else "0.02",
+    )
 )
 EMBEDDING_PRICE_SOURCE = os.environ.get(
     "EMBEDDING_PRICE_SOURCE",
-    "https://opencode.ai/docs/console/models#embedding-pricing",
+    "local FastEmbed (no API charge)"
+    if EMBEDDING_PROVIDER == "local"
+    else "https://opencode.ai/docs/console/models#embedding-pricing",
 )
-EMBEDDING_IDENTITY = f"{EMBEDDING_BASE_URL}|{EMBEDDING_MODEL}"
+EMBEDDING_IDENTITY = f"{EMBEDDING_PROVIDER}|{EMBEDDING_BASE_URL}|{EMBEDDING_MODEL}"
 CHUNK_TOKENS = 700
 CHUNK_OVERLAP_TOKENS = 80
-EMBEDDING_BATCH_SIZE = 32
+EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "32"))
 SEARCH_BATCH_SIZE = 512
 MAX_SEARCH_RESULTS = 20
 MAX_EMBEDDING_RETRIES = 5
 ENCODER = tiktoken.get_encoding("cl100k_base")
+_LOCAL_EMBEDDER: Any | None = None
 
 server = MCPServer(
     "software-literature",
@@ -180,6 +197,11 @@ def embedding_api_key() -> str | None:
 
 
 def request_embeddings(texts: list[str]) -> tuple[list[list[float]], int]:
+    if EMBEDDING_PROVIDER == "local":
+        return request_local_embeddings(texts)
+    if EMBEDDING_PROVIDER != "openai-compatible":
+        raise ValueError(f"Unsupported embedding provider: {EMBEDDING_PROVIDER}")
+
     key = embedding_api_key()
     if not key:
         raise RuntimeError(
@@ -202,7 +224,12 @@ def request_embeddings(texts: list[str]) -> tuple[list[list[float]], int]:
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 body = json.loads(response.read())
-            ordered = sorted(body["data"], key=lambda row: row["index"])
+            data = body["data"]
+            ordered = (
+                sorted(data, key=lambda row: row["index"])
+                if all("index" in row for row in data)
+                else data
+            )
             vectors = [row["embedding"] for row in ordered]
             if len(vectors) != len(texts):
                 raise RuntimeError("Embedding API returned an incomplete batch.")
@@ -221,6 +248,15 @@ def request_embeddings(texts: list[str]) -> tuple[list[list[float]], int]:
             delay = min(2**attempt, 30)
         time.sleep(delay)
     raise RuntimeError("Embedding request exhausted retries.")
+
+
+def request_local_embeddings(texts: list[str]) -> tuple[list[list[float]], int]:
+    global _LOCAL_EMBEDDER
+    if _LOCAL_EMBEDDER is None:
+        from fastembed import TextEmbedding
+
+        _LOCAL_EMBEDDER = TextEmbedding(model_name=EMBEDDING_MODEL)
+    return [vector.tolist() for vector in _LOCAL_EMBEDDER.embed(texts)], 0
 
 
 def retry_delay(retry_after: str | None, attempt: int) -> float:

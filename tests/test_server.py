@@ -1,11 +1,29 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import server
 
 
 class LiteratureTests(unittest.TestCase):
+    @patch.dict("os.environ", {"EMBEDDING_API_KEY": "test-key"})
+    @patch("server.EMBEDDING_PROVIDER", "openai-compatible")
+    @patch("server.EMBEDDING_URL", "https://example.test/embeddings")
+    @patch("server.urllib.request.urlopen")
+    def test_embedding_response_without_indices_preserves_order(self, urlopen):
+        response = MagicMock()
+        response.read.return_value = (
+            b'{"data":[{"embedding":[1,0]},{"embedding":[0,1]}],'
+            b'"usage":{"prompt_tokens":7}}'
+        )
+        urlopen.return_value.__enter__.return_value = response
+
+        vectors, tokens = server.request_embeddings(["first", "second"])
+
+        self.assertEqual(vectors, [[1, 0], [0, 1]])
+        self.assertEqual(tokens, 7)
+
     def test_chunking_respects_token_limit_and_keeps_location(self):
         source = " ".join(f"design{i}" for i in range(1700))
         chunks = server.split_chunks([server.TextSegment("PDF p. 12", source)])
