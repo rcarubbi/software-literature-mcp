@@ -23,9 +23,15 @@ def evaluate_cases(
     search: Callable[[str, int], dict[str, Any]],
     top_k: int,
     query_field: str = "query",
+    split: str | None = None,
 ) -> dict[str, Any]:
     if top_k < 1:
         raise ValueError("top_k must be positive")
+    if split is not None:
+        cases = [
+            case for case in cases
+            if case.get("split", "development") == split
+        ]
 
     reports = []
     for case in cases:
@@ -88,6 +94,7 @@ def evaluate_cases(
         **summarize(reports),
         "top_k": top_k,
         "query_field": query_field,
+        "split": split,
         "by_language": {
             language: summarize(group) for language, group in sorted(by_language.items())
         },
@@ -98,6 +105,11 @@ def evaluate_cases(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate bundled-book retrieval.")
     parser.add_argument("--top-k", type=int, default=8)
+    parser.add_argument(
+        "--split",
+        choices=("development", "validation"),
+        help="Evaluate one dataset split; unlabeled existing cases count as development.",
+    )
     parser.add_argument(
         "--query-field",
         default="query",
@@ -123,6 +135,7 @@ def main() -> None:
         lambda query, top_k: searcher.execute(query, top_k=top_k),
         args.top_k,
         args.query_field,
+        args.split,
     )
     report["index_path"] = str(settings.database_path)
     report["model"] = settings.embedding_model

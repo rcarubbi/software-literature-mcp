@@ -177,6 +177,19 @@ class SQLiteIndexSession:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def remove_document(self, path: str) -> None:
+        self.db.execute(
+            """
+            DELETE FROM chunks_fts
+            WHERE chunk_id IN (
+                SELECT CAST(id AS TEXT) FROM chunks WHERE path=?
+            )
+            """,
+            (path,),
+        )
+        self.db.execute("DELETE FROM chunks WHERE path=?", (path,))
+        self.db.execute("DELETE FROM documents WHERE path=?", (path,))
+
     def document_count(self) -> int:
         return int(self.db.execute("SELECT COUNT(*) FROM documents").fetchone()[0])
 

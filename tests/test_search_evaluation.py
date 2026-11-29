@@ -125,6 +125,45 @@ class SearchEvaluationTests(unittest.TestCase):
         self.assertEqual(report["results"][0]["first_relevant_rank"], 1)
         self.assertEqual(report["query_field"], "query_en")
 
+    def test_evaluator_can_filter_development_and_validation_splits(self):
+        cases = [
+            {
+                "query": "existing development case",
+                "language": "en",
+                "relevant": [{"source": "dev.pdf", "text_contains": "development"}],
+            },
+            {
+                "query": "new validation case",
+                "language": "pt",
+                "split": "validation",
+                "relevant": [{"source": "val.pdf", "text_contains": "validation"}],
+            },
+        ]
+        calls = []
+
+        def search(query, top_k):
+            calls.append(query)
+            source, text = (
+                ("val.pdf", "validation passage")
+                if query == "new validation case"
+                else ("dev.pdf", "development passage")
+            )
+            return {
+                "results": [
+                    {"source": source, "location": "p. 1", "excerpt": text}
+                ]
+            }
+
+        validation = evaluate_cases(cases, search, 1, split="validation")
+        self.assertEqual(calls, ["new validation case"])
+        self.assertEqual(validation["split"], "validation")
+        self.assertEqual(validation["cases"], 1)
+        self.assertEqual(validation["by_language"]["pt"]["mean_recall_at_k"], 1.0)
+
+        development = evaluate_cases(cases, search, 1, split="development")
+        self.assertEqual(development["cases"], 1)
+        self.assertEqual(development["by_language"]["en"]["cases"], 1)
+
     def test_evaluator_rejects_invalid_cutoff_and_empty_dataset(self):
         with self.assertRaisesRegex(ValueError, "top_k must be positive"):
             evaluate_cases([], lambda query, top_k: {"results": []}, 0)

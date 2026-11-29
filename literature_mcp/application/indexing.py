@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from literature_mcp.application.ports import (
@@ -39,16 +39,66 @@ class IndexBooks:
         book: str | None = None,
         confirm_cost: bool = False,
         max_cost_usd: float | None = None,
+        confirm_remove: bool = False,
     ) -> dict[str, Any]:
-        if action not in {"estimate", "execute", "status"}:
-            raise ValueError("action must be estimate, execute, or status")
+        if action not in {"estimate", "execute", "status", "remove"}:
+            raise ValueError("action must be estimate, execute, status, or remove")
         with self.repository.open() as index:
+            if action == "remove":
+                if not book:
+                    raise ValueError("book is required for action='remove'")
+                indexed = next(
+                    (item for item in index.indexed_books() if item["path"] == book),
+                    None,
+                )
+                if indexed is None:
+                    return {
+                        "action": "remove",
+                        "book": book,
+                        "removed": False,
+                        "message": "Book is not present in the index.",
+                    }
+                if not confirm_remove:
+                    return {
+                        "action": "remove",
+                        "book": indexed,
+                        "removed": False,
+                        "message": (
+                            "Preview only. To remove this book from the index, call "
+                            "index_books(action='remove', book=<exact path>, "
+                            "confirm_remove=true). The source file will not be deleted."
+                        ),
+                    }
+                index.remove_document(book)
+                index.commit()
+                return {
+                    "action": "remove",
+                    "book": indexed,
+                    "removed": True,
+                    "message": "Book removed from the index. The source file was not deleted.",
+                }
             if action == "status":
                 books = index.indexed_books()
+                missing_sources = []
+                for item in books:
+                    relative_path = PurePosixPath(item["path"].replace("\\", "/"))
+                    source_path = self.settings.books_directory.joinpath(
+                        *relative_path.parts
+                    )
+                    if (
+                        relative_path.is_absolute()
+                        or ".." in relative_path.parts
+                        or not source_path.is_file()
+                    ):
+                        missing_sources.append(item["path"])
                 return {
+                    "provider": self.settings.embedding_provider,
                     "model": self.settings.embedding_model,
                     "index_path": str(self.settings.database_path),
                     "books_indexed": len(books),
+                    "chunks_indexed": sum(book["chunks"] for book in books),
+                    "books_missing_source": len(missing_sources),
+                    "missing_source_books": missing_sources,
                     "books": books,
                 }
 

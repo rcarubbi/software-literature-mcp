@@ -1,5 +1,5 @@
 {
-  "description": "Manually judged query-to-passage cases for the bundled index. Includes curated challenge queries, not production user-query logs. text_contains phrases are distinctive evidence from relevant chunks, not chapter-level labels.",
+  "description": "Manually judged query-to-passage cases for the bundled index. Includes curated challenge queries, not production user-query logs. Unlabeled split means development; validation cases are separately curated. text_contains phrases are distinctive evidence from relevant chunks, not chapter-level labels.",
   "cases": [
     {
       "query": "dependency inversion abstractions owned by the consuming module",
@@ -274,6 +274,90 @@
         {
           "source": "Patterns of Enterprise Application Architecture - Martin Fowler.pdf",
           "text_contains": "Removes dependence upon problematic services during testing"
+        }
+      ]
+    },
+    {
+      "query": "como repetir uma operação após uma falha sem aplicar seus efeitos duas vezes",
+      "query_en": "how can an operation be retried after failure without applying its effects twice",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "final effect is the same as if no faults had occurred"
+        }
+      ]
+    },
+    {
+      "query": "como impedir que atualizações concorrentes sobrescrevam alterações umas das outras",
+      "query_en": "how can concurrent updates avoid overwriting each other's changes",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "lost update has occurred"
+        }
+      ]
+    },
+    {
+      "query": "como evitar que uma solicitação repetida seja processada duas vezes no banco de dados",
+      "query_en": "how can a database prevent the same request from taking effect twice",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "uniqueness constraint on the request_id column"
+        }
+      ]
+    },
+    {
+      "query": "como transações simultâneas podem violar uma regra mesmo atualizando registros diferentes",
+      "query_en": "how can concurrent transactions violate an invariant while updating different records",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "write skew as a generalization of the lost update problem"
+        }
+      ]
+    },
+    {
+      "query": "dentro de qual limite um agregado deve manter seus invariantes de domínio",
+      "query_en": "within what boundary should a domain aggregate maintain its invariants",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Domain Driven Design Tackling Complexity in the Heart of Software - Eric Evans.pdf",
+          "text_contains": "AGGREGATES mark off the scope within which invariants have to be maintained"
+        }
+      ]
+    },
+    {
+      "query": "como garantir que um usuário veja suas próprias alterações após gravá-las",
+      "query_en": "how can a user see their own updates immediately after writing them",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "read-after-write consistency, also known as read-your-writes"
+        }
+      ]
+    },
+    {
+      "query": "como os bulkheads isolam falhas entre serviços de uma arquitetura distribuída",
+      "query_en": "what are bulkheads and how do they isolate failures between services",
+      "language": "pt",
+      "split": "validation",
+      "relevant": [
+        {
+          "source": "Sam Newman-Building Microservices-O'Reilly Media (2015).pdf",
+          "text_contains": "failure doesn’t cascade"
         }
       ]
     }

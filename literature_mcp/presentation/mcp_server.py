@@ -27,14 +27,17 @@ def create_mcp_server(indexer: IndexBooks, searcher: SearchBooks) -> MCPServer:
         book: str | None = None,
         confirm_cost: bool = False,
         max_cost_usd: float | None = None,
+        confirm_remove: bool = False,
     ) -> dict[str, Any]:
-        """Index PDF/EPUB books, estimate price first, or show index status.
+        """Index, inspect, or remove indexed PDF/EPUB books.
 
-        action is estimate, execute, or status. Execute requires confirm_cost=true
-        and max_cost_usd set to a user-approved spending ceiling. `book`, when set,
-        must be a path relative to the configured books directory.
+        action is estimate, execute, status, or remove. Execute requires
+        confirm_cost=true and max_cost_usd set to a user-approved spending ceiling.
+        Remove previews by default and requires confirm_remove=true to delete only
+        the exact book's index data; it never deletes the source file. `book`, when
+        set, must be a path relative to the configured books directory.
         """
-        return indexer.execute(action, book, confirm_cost, max_cost_usd)
+        return indexer.execute(action, book, confirm_cost, max_cost_usd, confirm_remove)
 
     @server.tool()
     def search_books(

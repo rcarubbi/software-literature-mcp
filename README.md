@@ -106,7 +106,8 @@ The one-hour execution timeout lets OpenCode finish local extraction for large l
 ## Tools
 
 - `index_books(action="estimate")`: extract books locally and estimate token count/cost; does not call the embedding API.
-- `index_books(action="status")`: show indexed books.
+- `index_books(action="status")`: show indexed books, provider/model, total indexed chunks, and indexed paths whose source files are missing. Checks indexed paths only; does not extract or embed.
+- `index_books(action="remove", book="relative/path.pdf")`: preview removal from the index. Confirm with `confirm_remove=true`; the source file is never deleted.
 - `index_books(action="execute", confirm_cost=true, max_cost_usd=...)`: index only if the estimate is within the explicitly supplied ceiling.
 - `search_books(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts. Contents, indexes, and glossaries remain searchable but rank below substantive passages.
 
@@ -144,12 +145,21 @@ Compare the same judged passages using the manual English query variants:
 python -m evaluation.evaluate_search --top-k 8 --query-field query_en
 ```
 
+Run only the separately curated validation cases:
+
+```bash
+python -m evaluation.evaluate_search --top-k 8 --split validation
+```
+
 The report includes hit@1, precision@k, recall@k, reciprocal rank, per-language
 metrics, and each query's relevant-result position. Cases judge passage text
 with a distinctive `text_contains` phrase rather than counting every chunk in
 a relevant chapter. English cases use the same text in both query fields;
 Portuguese cases use a manually written English translation for comparison.
-Update `evaluation/search_cases.json` when the bundled index changes.
+New cases default to the development split; validation cases are separately
+curated and should not be used to tune ranking. These remain curated challenges,
+not production query logs. Update `evaluation/search_cases.json` when the bundled
+index changes.
 
 ## License
 

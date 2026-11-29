@@ -105,9 +105,10 @@ class FakeIndexSession:
         self.commits = 0
         self.rollbacks = 0
         self.saved_chunks = []
+        self.removed_documents = []
 
     def indexed_books(self):
-        return []
+        return getattr(self, "books", [])
 
     def document_hashes(self):
         return {}
@@ -123,6 +124,9 @@ class FakeIndexSession:
 
     def activate_document(self, book, file_type):
         self.activated = (book, file_type)
+
+    def remove_document(self, path):
+        self.removed_documents.append(path)
 
     def commit(self):
         self.commits += 1
@@ -443,6 +447,55 @@ class LiteratureTests(unittest.TestCase):
             self.assertEqual(metadata, "local|BAAI/bge-small-en-v1.5")
             self.assertEqual(fts_count, 1)
 
+    def test_remove_action_deletes_index_data_but_preserves_source_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "book.pdf"
+            source.write_bytes(b"source book")
+            settings = make_settings(root)
+            repository = SQLiteIndexRepository(settings)
+            book = PendingBook(
+                path="book.pdf",
+                digest="book-digest",
+                title="Test Book",
+                author="Author",
+                chunks=[Chunk(0, "Page 1", "distinctive passage", 2)],
+                new_indexes={0},
+                tokens=2,
+            )
+            with repository.open() as index:
+                index.save_chunk(
+                    book.path, book.digest, book.chunks[0], [3.0, 4.0],
+                    book.title, book.author,
+                )
+                index.activate_document(book, "pdf")
+                index.commit()
+
+            indexer = IndexBooks(
+                settings,
+                repository,
+                MagicMock(),
+                MagicMock(),
+                FakeChunker(),
+                FakeIndexEmbeddings(),
+            )
+            preview = indexer.execute(action="remove", book="book.pdf")
+            self.assertFalse(preview["removed"])
+            with repository.open() as index:
+                self.assertEqual(index.document_count(), 1)
+                self.assertEqual(index.full_text_search('"distinctive"', None, 10), [1])
+
+            removed = indexer.execute(
+                action="remove", book="book.pdf", confirm_remove=True
+            )
+            with repository.open() as index:
+                self.assertEqual(index.document_count(), 0)
+                self.assertEqual(index.indexed_books(), [])
+                self.assertEqual(index.full_text_search('"distinctive"', None, 10), [])
+
+            self.assertTrue(removed["removed"])
+            self.assertEqual(source.read_bytes(), b"source book")
+
     def test_database_adapter_migrates_legacy_local_identity(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -743,7 +796,7 @@ class LiteratureTests(unittest.TestCase):
 
     def test_mcp_tools_keep_names_and_argument_contracts(self):
         class FakeIndexer:
-            def execute(self, action, book, confirm_cost, max_cost_usd):
+            def execute(self, action, book, confirm_cost, max_cost_usd, confirm_remove):
                 return {}
 
         class FakeSearcher:
@@ -758,7 +811,7 @@ class LiteratureTests(unittest.TestCase):
         self.assertEqual(set(schemas), {"index_books", "search_books"})
         self.assertEqual(
             set(schemas["index_books"]["properties"]),
-            {"action", "book", "confirm_cost", "max_cost_usd"},
+            {"action", "book", "confirm_cost", "max_cost_usd", "confirm_remove"},
         )
         self.assertEqual(
             schemas["index_books"]["properties"]["action"]["default"],
@@ -815,7 +868,11 @@ class LiteratureTests(unittest.TestCase):
                     {"index_books", "search_books"},
                 )
                 self.assertFalse(status.is_error)
+                self.assertEqual(status.structured_content["provider"], "local")
                 self.assertEqual(status.structured_content["books_indexed"], 0)
+                self.assertEqual(status.structured_content["chunks_indexed"], 0)
+                self.assertEqual(status.structured_content["books_missing_source"], 0)
+                self.assertEqual(status.structured_content["missing_source_books"], [])
                 self.assertFalse(search.is_error)
                 self.assertEqual(search.structured_content["results"], [])
                 self.assertEqual(
@@ -851,6 +908,94 @@ class LiteratureTests(unittest.TestCase):
         self.assertEqual(estimate["estimated_tokens"], 9)
         self.assertEqual(estimate["estimated_cost_usd"], 0.000018)
         self.assertEqual(embeddings.calls, [])
+
+    def test_index_status_reports_provider_and_chunk_total_without_scanning_books(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "one.epub").write_bytes(b"source")
+            index = FakeIndexSession()
+            books = [
+                {"path": "one.epub", "chunks": 3},
+                {"path": "two.pdf", "chunks": 7},
+            ]
+            index.indexed_books = MagicMock(return_value=books)
+            library = MagicMock()
+            reader = MagicMock()
+            embeddings = FakeIndexEmbeddings()
+            settings = make_settings(root)
+            indexer = IndexBooks(
+                settings,
+                FakeIndexRepository(index),
+                library,
+                reader,
+                FakeChunker(),
+                embeddings,
+            )
+
+            status = indexer.execute(action="status")
+
+        self.assertEqual(status["provider"], "local")
+        self.assertEqual(status["model"], settings.embedding_model)
+        self.assertEqual(status["index_path"], str(settings.database_path))
+        self.assertEqual(status["books_indexed"], 2)
+        self.assertEqual(status["chunks_indexed"], 10)
+        self.assertEqual(status["books_missing_source"], 1)
+        self.assertEqual(status["missing_source_books"], ["two.pdf"])
+        self.assertEqual(status["books"], books)
+        library.list_books.assert_not_called()
+        reader.extract.assert_not_called()
+        self.assertEqual(embeddings.calls, [])
+
+    def test_remove_book_previews_then_requires_explicit_confirmation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = make_settings(root)
+            index = FakeIndexSession()
+            index.books = [{"path": "chapter/book.pdf", "title": "Book", "chunks": 4}]
+            indexer = IndexBooks(
+                settings,
+                FakeIndexRepository(index),
+                MagicMock(),
+                MagicMock(),
+                FakeChunker(),
+                FakeIndexEmbeddings(),
+            )
+
+            preview = indexer.execute(action="remove", book="chapter/book.pdf")
+            self.assertFalse(preview["removed"])
+            self.assertIn("Preview only", preview["message"])
+            self.assertEqual(index.removed_documents, [])
+            self.assertEqual(index.commits, 0)
+
+            result = indexer.execute(
+                action="remove", book="chapter/book.pdf", confirm_remove=True
+            )
+
+        self.assertTrue(result["removed"])
+        self.assertEqual(index.removed_documents, ["chapter/book.pdf"])
+        self.assertEqual(index.commits, 1)
+        self.assertIn("source file was not deleted", result["message"])
+
+    def test_remove_unknown_book_does_not_mutate_index(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            index = FakeIndexSession()
+            indexer = IndexBooks(
+                make_settings(root),
+                FakeIndexRepository(index),
+                MagicMock(),
+                MagicMock(),
+                FakeChunker(),
+                FakeIndexEmbeddings(),
+            )
+
+            result = indexer.execute(
+                action="remove", book="missing.pdf", confirm_remove=True
+            )
+
+        self.assertFalse(result["removed"])
+        self.assertEqual(index.removed_documents, [])
+        self.assertEqual(index.commits, 0)
 
     def test_index_use_case_enforces_ceiling_and_batches_embeddings(self):
         with tempfile.TemporaryDirectory() as temp:
