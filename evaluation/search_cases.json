@@ -1,0 +1,281 @@
+{
+  "description": "Manually judged query-to-passage cases for the bundled index. Includes curated challenge queries, not production user-query logs. text_contains phrases are distinctive evidence from relevant chunks, not chapter-level labels.",
+  "cases": [
+    {
+      "query": "dependency inversion abstractions owned by the consuming module",
+      "query_en": "dependency inversion abstractions owned by the consuming module",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "Abstractions should be owned by the module using the Abstraction"
+        },
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "source code dependencies refer only to abstractions, not to concretions"
+        }
+      ]
+    },
+    {
+      "query": "use case class should not know about HTML or SQL",
+      "query_en": "use case class should not know about HTML or SQL",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "the code within the use case class to know about HTML or SQL"
+        }
+      ]
+    },
+    {
+      "query": "clean architecture domain rules should not depend on infrastructure details",
+      "query_en": "clean architecture domain rules should not depend on infrastructure details",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "Source code dependencies must point only inward, toward higher-level policies"
+        }
+      ]
+    },
+    {
+      "query": "what are the dependencies in a clean architecture between entities use cases and frameworks",
+      "query_en": "what are the dependencies in a clean architecture between entities use cases and frameworks",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "Source code dependencies must point only inward, toward higher-level policies"
+        }
+      ]
+    },
+    {
+      "query": "database tests must verify commits and transaction boundaries",
+      "query_en": "database tests must verify commits and transaction boundaries",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Growing Object-Oriented Software, Guided by Tests.pdf",
+          "text_contains": "A test that never commits does not fully exercise how the code under test interacts with the database"
+        }
+      ]
+    },
+    {
+      "query": "composition root wires dependencies at application entry point",
+      "query_en": "composition root wires dependencies at application entry point",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "The Composition Root composes the object graph, which subsequently performs the actual work of the application"
+        }
+      ]
+    },
+    {
+      "query": "inversão de dependência: abstrações devem pertencer ao módulo que as utiliza",
+      "query_en": "dependency inversion: abstractions should be owned by the module that uses them",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "Abstractions should be owned by the module using the Abstraction"
+        },
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "source code dependencies refer only to abstractions, not to concretions"
+        }
+      ]
+    },
+    {
+      "query": "como manter regras de negócio independentes de banco de dados e interface web",
+      "query_en": "how to keep business rules independent of databases and web interface",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "the code within the use case class to know about HTML or SQL"
+        },
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "Source code dependencies must point only inward, toward higher-level policies"
+        }
+      ]
+    },
+    {
+      "query": "o que é uma composition root e onde configurar as dependências da aplicação",
+      "query_en": "what is a composition root and where to configure application dependencies",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "Where should we compose object graphs. As close as possible to the application’s entry point"
+        }
+      ]
+    },
+    {
+      "query": "what is a good way to organize dependency injection in an application",
+      "query_en": "what is a good way to organize dependency injection in an application",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "The most important patterns are Composition Root and Constructor Injection"
+        }
+      ]
+    },
+    {
+      "query": "why is rolling back every persistence test not enough to test commits",
+      "query_en": "why is rolling back every persistence test not enough to test commits",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Growing Object-Oriented Software, Guided by Tests.pdf",
+          "text_contains": "A test that never commits does not fully exercise how the code under test interacts with the database"
+        }
+      ]
+    },
+    {
+      "query": "por que testes de persistência que só fazem rollback não verificam o commit",
+      "query_en": "why do persistence tests that only roll back fail to verify commits",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Growing Object-Oriented Software, Guided by Tests.pdf",
+          "text_contains": "A test that never commits does not fully exercise how the code under test interacts with the database"
+        }
+      ]
+    },
+    {
+      "query": "what is the dependency rule in clean architecture",
+      "query_en": "what is the dependency rule in clean architecture",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "Source code dependencies must point only inward, toward higher-level policies"
+        }
+      ]
+    },
+    {
+      "query": "o que diz a regra de dependência da arquitetura limpa",
+      "query_en": "what does the dependency rule of clean architecture say",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Clean Architecture A Craftsman's Guide to - Robert C. Martin.epub",
+          "text_contains": "Source code dependencies must point only inward, toward higher-level policies"
+        }
+      ]
+    },
+    {
+      "query": "where should an application compose its object graph",
+      "query_en": "where should an application compose its object graph",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "Where should we compose object graphs. As close as possible to the application’s entry point"
+        }
+      ]
+    },
+    {
+      "query": "onde uma aplicação deve montar o grafo de objetos e configurar dependências",
+      "query_en": "where should an application compose its object graph and configure dependencies",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Dependency Injection - Principles Practices and Patterns - Steven van Deursen.epub",
+          "text_contains": "Where should we compose object graphs. As close as possible to the application’s entry point"
+        }
+      ]
+    },
+    {
+      "query": "como limitar novas tentativas para falhas transitórias e evitar repetir erros permanentes",
+      "query_en": "how should retry attempts distinguish transient errors from permanent errors",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "use exponential backoff"
+        }
+      ]
+    },
+    {
+      "query": "why should retries distinguish temporary failures from permanent errors",
+      "query_en": "why should retries distinguish temporary failures from permanent errors",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "use exponential backoff"
+        }
+      ]
+    },
+    {
+      "query": "por que índices de banco de dados aceleram leituras mas tornam escritas mais lentas",
+      "query_en": "why do database indexes improve reads but make writes slower",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "every index slows down writes"
+        }
+      ]
+    },
+    {
+      "query": "why do database indexes improve reads but make writes slower",
+      "query_en": "why do database indexes improve reads but make writes slower",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Designing Data Intensive Applications.pdf",
+          "text_contains": "every index slows down writes"
+        }
+      ]
+    },
+    {
+      "query": "qual é a diferença entre autenticação e autorização em sistemas",
+      "query_en": "what is the difference between authentication and authorization",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Sam Newman-Building Microservices-O'Reilly Media (2015).pdf",
+          "text_contains": "is the mechanism by which we map from a principal to the action"
+        }
+      ]
+    },
+    {
+      "query": "what is the difference between authentication and authorization",
+      "query_en": "what is the difference between authentication and authorization",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Sam Newman-Building Microservices-O'Reilly Media (2015).pdf",
+          "text_contains": "is the mechanism by which we map from a principal to the action"
+        }
+      ]
+    },
+    {
+      "query": "como evitar dependência de serviços externos durante testes de software",
+      "query_en": "how can tests avoid dependence on external services using local stubs",
+      "language": "pt",
+      "relevant": [
+        {
+          "source": "Patterns of Enterprise Application Architecture - Martin Fowler.pdf",
+          "text_contains": "Removes dependence upon problematic services during testing"
+        }
+      ]
+    },
+    {
+      "query": "how can tests avoid dependence on external services using local stubs",
+      "query_en": "how can tests avoid dependence on external services using local stubs",
+      "language": "en",
+      "relevant": [
+        {
+          "source": "Patterns of Enterprise Application Architecture - Martin Fowler.pdf",
+          "text_contains": "Removes dependence upon problematic services during testing"
+        }
+      ]
+    }
+  ]
+}

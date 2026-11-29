@@ -1,8 +1,11 @@
 import asyncio
+import io
 import json
 import os
 import sqlite3
+import sys
 import tempfile
+import urllib.error
 import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +15,9 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import tiktoken
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from pypdf import PdfWriter
 
 from literature_mcp.application.searching import SearchBooks
 from literature_mcp.application.indexing import IndexBooks
@@ -274,6 +280,18 @@ class LiteratureTests(unittest.TestCase):
             self.assertIn("First chapter text.", segments[0].text)
             self.assertIn("Second chapter text.", segments[1].text)
 
+    def test_pdf_reader_reports_password_protected_pdf(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pdf_path = Path(temp) / "protected.pdf"
+            writer = PdfWriter()
+            writer.add_blank_page(width=72, height=72)
+            writer.encrypt("secret")
+            with pdf_path.open("wb") as pdf_file:
+                writer.write(pdf_file)
+
+            with self.assertRaisesRegex(ValueError, "PDF is password-protected"):
+                LocalBookReader().extract(pdf_path)
+
     @patch.dict(os.environ, {"EMBEDDING_API_KEY": "test-key"})
     @patch("literature_mcp.infrastructure.embeddings.urllib.request.urlopen")
     def test_embedding_adapter_handles_provider_headers_and_extra_params(self, urlopen):
@@ -308,6 +326,102 @@ class LiteratureTests(unittest.TestCase):
             "test-key",
         )
         self.assertEqual(json.loads(request.data)["dimensions"], 384)
+
+    @patch.dict(os.environ, {"EMBEDDING_API_KEY": "test-key"})
+    @patch("literature_mcp.infrastructure.embeddings.time.sleep")
+    @patch("literature_mcp.infrastructure.embeddings.urllib.request.urlopen")
+    def test_embedding_adapter_retries_rate_limit_after_retry_after(self, urlopen, sleep):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"data":[{"embedding":[1,0]}]}'
+        error = urllib.error.HTTPError(
+            "https://example.test/embeddings",
+            429,
+            "Too Many Requests",
+            {"Retry-After": "0"},
+            io.BytesIO(b"rate limited"),
+        )
+        urlopen.side_effect = [error, response]
+        with tempfile.TemporaryDirectory() as temp:
+            settings = make_settings(
+                Path(temp),
+                embedding_provider="openai-compatible",
+                embedding_url="https://example.test/embeddings",
+                embedding_model="provider-model",
+                max_embedding_retries=3,
+            )
+
+            vectors, tokens = OpenAICompatibleEmbeddingProvider(settings).embed(["query"])
+
+        error.close()
+        self.assertEqual(vectors, [[1, 0]])
+        self.assertEqual(tokens, 0)
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0.0)
+
+    @patch.dict(os.environ, {"EMBEDDING_API_KEY": "test-key"})
+    @patch("literature_mcp.infrastructure.embeddings.time.sleep")
+    @patch("literature_mcp.infrastructure.embeddings.urllib.request.urlopen")
+    def test_embedding_adapter_does_not_retry_permanent_http_error(self, urlopen, sleep):
+        error = urllib.error.HTTPError(
+            "https://example.test/embeddings",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b"invalid request"),
+        )
+        urlopen.side_effect = error
+        with tempfile.TemporaryDirectory() as temp:
+            settings = make_settings(
+                Path(temp),
+                embedding_provider="openai-compatible",
+                embedding_url="https://example.test/embeddings",
+                embedding_model="provider-model",
+                max_embedding_retries=3,
+            )
+
+            with self.assertRaisesRegex(
+                RuntimeError, r"HTTP 400\): invalid request"
+            ):
+                OpenAICompatibleEmbeddingProvider(settings).embed(["query"])
+
+        error.close()
+        urlopen.assert_called_once()
+        sleep.assert_not_called()
+
+    @patch.dict(os.environ, {"EMBEDDING_API_KEY": "test-key"})
+    @patch("literature_mcp.infrastructure.embeddings.time.sleep")
+    @patch("literature_mcp.infrastructure.embeddings.urllib.request.urlopen")
+    def test_embedding_adapter_stops_after_retry_limit_for_transient_error(
+        self, urlopen, sleep
+    ):
+        errors = [
+            urllib.error.HTTPError(
+                "https://example.test/embeddings",
+                503,
+                "Unavailable",
+                {},
+                io.BytesIO(b"try later"),
+            )
+            for _ in range(2)
+        ]
+        urlopen.side_effect = errors
+        with tempfile.TemporaryDirectory() as temp:
+            settings = make_settings(
+                Path(temp),
+                embedding_provider="openai-compatible",
+                embedding_url="https://example.test/embeddings",
+                embedding_model="provider-model",
+                max_embedding_retries=2,
+            )
+
+            with self.assertRaisesRegex(RuntimeError, r"HTTP 503\): try later"):
+                OpenAICompatibleEmbeddingProvider(settings).embed(["query"])
+
+        for error in errors:
+            error.close()
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(1)
 
     def test_database_adapter_initializes_metadata_and_fts(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -532,6 +646,53 @@ class LiteratureTests(unittest.TestCase):
         self.assertEqual(result["results"][0]["lexical_rank"], 1)
         self.assertEqual(result["results"][0]["rank_score"], 0.016393)
 
+    def test_search_demotes_but_keeps_structural_reference_sections(self):
+        class StructuralIndex(FakeSearchIndex):
+            def vector_search(self, query_vector, top_n, book=None):
+                return [(1, 0.9), (2, 0.8)]
+
+            def full_text_search(self, query, book, limit):
+                return [1, 2]
+
+            def search_chunks(self, chunk_ids):
+                return [
+                    {
+                        "id": 1,
+                        "path": "architecture.epub",
+                        "location": "EPUB chapter: CONTENTS",
+                        "text": "Table of contents",
+                        "token_count": 40,
+                        "title": "Architecture",
+                        "author": "Author",
+                    },
+                    {
+                        "id": 2,
+                        "path": "architecture.epub",
+                        "location": "EPUB chapter: 22THE CLEAN ARCHITECTURE",
+                        "text": "Substantive passage",
+                        "token_count": 40,
+                        "title": "Architecture",
+                        "author": "Author",
+                    },
+                ]
+
+        class FixedEmbeddings:
+            def embed(self, texts):
+                return [[1.0, 0.0]], 0
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = SearchBooks(
+                make_settings(Path(temp)),
+                FakeSearchRepository(StructuralIndex()),
+                FixedEmbeddings(),
+            ).execute("clean architecture dependencies", top_k=2)
+
+        self.assertEqual(
+            [item["excerpt"] for item in result["results"]],
+            ["Substantive passage", "Table of contents"],
+        )
+        self.assertEqual(result["results"][1]["rank_score"], 0.004098)
+
     def test_search_use_case_validates_query_and_top_k_before_search(self):
         with tempfile.TemporaryDirectory() as temp:
             searcher = SearchBooks(
@@ -613,6 +774,57 @@ class LiteratureTests(unittest.TestCase):
             8,
         )
 
+    def test_mcp_stdio_process_initializes_lists_tools_and_runs_tools(self):
+        project_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            temp_root = Path(temp)
+            data_dir = temp_root / "data"
+            books_dir = temp_root / "books"
+            books_dir.mkdir()
+            env = os.environ.copy()
+            env.update(
+                {
+                    "LITERATURE_DATA_DIRECTORY": str(data_dir),
+                    "BOOKS_DIRECTORY": str(books_dir),
+                    "EMBEDDING_PROVIDER": "local",
+                }
+            )
+            server = StdioServerParameters(
+                command=sys.executable,
+                args=[str(project_root / "server.py")],
+                env=env,
+                cwd=str(project_root),
+            )
+
+            async def exercise_stdio_server():
+                async with stdio_client(server) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as client:
+                        initialized = await client.initialize()
+                        tools = await client.list_tools()
+                        status = await client.call_tool(
+                            "index_books", {"action": "status"}
+                        )
+                        search = await client.call_tool(
+                            "search_books",
+                            {"query": "dependency inversion", "top_k": 3},
+                        )
+
+                self.assertEqual(initialized.server_info.name, "software-literature")
+                self.assertEqual(
+                    {tool.name for tool in tools.tools},
+                    {"index_books", "search_books"},
+                )
+                self.assertFalse(status.is_error)
+                self.assertEqual(status.structured_content["books_indexed"], 0)
+                self.assertFalse(search.is_error)
+                self.assertEqual(search.structured_content["results"], [])
+                self.assertEqual(
+                    search.structured_content["message"],
+                    "No books indexed. Run index_books(action='estimate') first.",
+                )
+
+            asyncio.run(exercise_stdio_server())
+
     def test_index_use_case_estimates_without_embedding(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -682,6 +894,193 @@ class LiteratureTests(unittest.TestCase):
         self.assertEqual(index.activated[1], "epub")
         self.assertEqual(completed["completed"], 1)
         self.assertEqual(index.commits, 3)
+
+    def test_index_retries_partial_failure_and_embeds_only_missing_chunks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = make_settings(
+                root,
+                embedding_price_per_million_tokens=2.0,
+                embedding_batch_size=1,
+            )
+            repository = SQLiteIndexRepository(settings)
+            library = FakeBookLibrary(root / "book.epub")
+
+            class FailSecondBatchOnce:
+                def __init__(self):
+                    self.calls = []
+
+                def embed(self, texts):
+                    self.calls.append(texts)
+                    if len(self.calls) == 2:
+                        raise RuntimeError("transient embedding failure")
+                    return [[1.0, 0.0] for _ in texts], 0
+
+            embeddings = FailSecondBatchOnce()
+            indexer = IndexBooks(
+                settings,
+                repository,
+                library,
+                FakeBookReader(),
+                FakeChunker(),
+                embeddings,
+            )
+
+            failed = indexer.execute(
+                action="execute",
+                confirm_cost=True,
+                max_cost_usd=1.0,
+            )
+            with repository.open() as index:
+                self.assertEqual(index.document_count(), 0)
+                self.assertEqual(
+                    index.db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(index.vector_search([1.0, 0.0], 10), [])
+
+            retried = indexer.execute(
+                action="execute",
+                confirm_cost=True,
+                max_cost_usd=1.0,
+            )
+            with repository.open() as index:
+                self.assertEqual(index.document_count(), 1)
+                self.assertEqual(index.indexed_books()[0]["chunks"], 2)
+                self.assertEqual(len(index.full_text_search('"first"', None, 10)), 1)
+                self.assertEqual(len(index.full_text_search('"second"', None, 10)), 1)
+
+        self.assertEqual(failed["completed"], 0)
+        self.assertEqual(failed["failures"][0]["error"], "transient embedding failure")
+        self.assertEqual(retried["completed"], 1)
+        self.assertEqual(
+            embeddings.calls,
+            [["first chunk"], ["second chunk"], ["second chunk"]],
+        )
+
+    def test_index_estimate_reports_files_with_duplicate_content(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = [root / "first.epub", root / "copy.epub"]
+
+            class TwoBooks(FakeBookLibrary):
+                def list_books(self):
+                    return paths
+
+            reader = MagicMock()
+            reader.extract.return_value = (
+                "Same book",
+                "Author",
+                [TextSegment("Chapter 1", "same content")],
+            )
+            indexer = IndexBooks(
+                make_settings(root),
+                FakeIndexRepository(FakeIndexSession()),
+                TwoBooks(paths[0]),
+                reader,
+                FakeChunker(),
+                FakeIndexEmbeddings(),
+            )
+
+            estimate = indexer.execute(action="estimate")
+
+        self.assertEqual(estimate["books_to_index"], 1)
+        self.assertEqual(
+            estimate["duplicate_files"],
+            [{"path": "copy.epub", "same_as": "first.epub"}],
+        )
+        self.assertEqual(reader.extract.call_count, 1)
+
+    def test_index_replaces_old_content_after_book_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = make_settings(root, embedding_batch_size=8)
+            repository = SQLiteIndexRepository(settings)
+
+            class MutableBook:
+                digest_value = "oldtoken"
+
+                def list_books(self):
+                    return [root / "book.epub"]
+
+                def digest(self, path):
+                    return self.digest_value
+
+                def relative_path(self, path):
+                    return path.name
+
+            library = MutableBook()
+
+            class ContentReader:
+                def extract(self, path):
+                    return (
+                        "Test book",
+                        "Author",
+                        [TextSegment("Chapter 1", f"content {library.digest_value}")],
+                    )
+
+            class OneChunk:
+                def split(self, segments):
+                    return [Chunk(0, segments[0].location, segments[0].text, 2)]
+
+            indexer = IndexBooks(
+                settings,
+                repository,
+                library,
+                ContentReader(),
+                OneChunk(),
+                FakeIndexEmbeddings(),
+            )
+            result = indexer.execute(
+                action="execute", confirm_cost=True, max_cost_usd=1
+            )
+            self.assertEqual(result["completed"], 1)
+
+            library.digest_value = "newtoken"
+            updated = indexer.execute(
+                action="execute", confirm_cost=True, max_cost_usd=1
+            )
+
+            with repository.open() as index:
+                old_text = index.full_text_search('"oldtoken"', None, 10)
+                new_text = index.full_text_search('"newtoken"', None, 10)
+                books = index.indexed_books()
+
+        self.assertEqual(updated["completed"], 1)
+        self.assertEqual(old_text, [])
+        self.assertEqual(len(new_text), 1)
+        self.assertEqual(books[0]["chunks"], 1)
+        self.assertEqual(books[0]["path"], "book.epub")
+
+    def test_index_skips_unchanged_book_without_reembedding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = make_settings(root, embedding_batch_size=8)
+            repository = SQLiteIndexRepository(settings)
+            embeddings = FakeIndexEmbeddings()
+            indexer = IndexBooks(
+                settings,
+                repository,
+                FakeBookLibrary(root / "book.epub"),
+                FakeBookReader(),
+                FakeChunker(),
+                embeddings,
+            )
+
+            first = indexer.execute(
+                action="execute", confirm_cost=True, max_cost_usd=1
+            )
+            repeated = indexer.execute(
+                action="execute", confirm_cost=True, max_cost_usd=1
+            )
+            estimate = indexer.execute(action="estimate")
+
+        self.assertEqual(first["completed"], 1)
+        self.assertEqual(repeated["completed"], 0)
+        self.assertEqual(embeddings.calls, [["first chunk", "second chunk"]])
+        self.assertEqual(estimate["books_unchanged"], 1)
+        self.assertEqual(estimate["books_to_index"], 0)
+        self.assertEqual(estimate["chunks_to_embed"], 0)
 
 
 if __name__ == "__main__":

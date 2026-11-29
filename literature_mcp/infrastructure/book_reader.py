@@ -85,9 +85,11 @@ class LocalBookReader:
         reader = PdfReader(str(path))
         if reader.is_encrypted:
             try:
-                reader.decrypt("")
+                decrypted = reader.decrypt("")
             except Exception as error:
                 raise ValueError("PDF is password-protected.") from error
+            if not decrypted:
+                raise ValueError("PDF is password-protected.")
         metadata = reader.metadata
         title = clean_text(str(metadata.title)) if metadata and metadata.title else path.stem
         author = clean_text(str(metadata.author)) if metadata and metadata.author else None

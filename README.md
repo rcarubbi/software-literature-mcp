@@ -108,7 +108,7 @@ The one-hour execution timeout lets OpenCode finish local extraction for large l
 - `index_books(action="estimate")`: extract books locally and estimate token count/cost; does not call the embedding API.
 - `index_books(action="status")`: show indexed books.
 - `index_books(action="execute", confirm_cost=true, max_cost_usd=...)`: index only if the estimate is within the explicitly supplied ceiling.
-- `search_books(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts.
+- `search_books(query, top_k=8, book=...)`: hybrid semantic/full-text search with book, source path, page/chapter, and excerpts. Contents, indexes, and glossaries remain searchable but rank below substantive passages.
 
 ## OpenCode skill
 
@@ -129,6 +129,27 @@ The bundled index is copied to the OS user data directory on first run; `LITERAT
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## Search relevance evaluation
+
+Run the manually judged query set against the configured index and embedding model:
+
+```bash
+python -m evaluation.evaluate_search --top-k 8
+```
+
+Compare the same judged passages using the manual English query variants:
+
+```bash
+python -m evaluation.evaluate_search --top-k 8 --query-field query_en
+```
+
+The report includes hit@1, precision@k, recall@k, reciprocal rank, per-language
+metrics, and each query's relevant-result position. Cases judge passage text
+with a distinctive `text_contains` phrase rather than counting every chunk in
+a relevant chapter. English cases use the same text in both query fields;
+Portuguese cases use a manually written English translation for comparison.
+Update `evaluation/search_cases.json` when the bundled index changes.
 
 ## License
 

@@ -7,6 +7,17 @@ from literature_mcp.application.settings import Settings
 from literature_mcp.domain.text import lexical_query
 
 
+def _is_reference_section(location: str) -> bool:
+    section = location.rsplit(":", 1)[-1].strip().casefold()
+    return (
+        section in {"index", "glossary"}
+        or section.endswith("contents")
+        or section.startswith(
+            ("list of figures", "lists of figures", "list of tables", "lists of tables")
+        )
+    )
+
+
 class SearchBooks:
     def __init__(
         self,
@@ -73,6 +84,9 @@ class SearchBooks:
                     if chunk_id in fts_rank
                     else 0.0
                 )
+                if _is_reference_section(row["location"]):
+                    # Keep these searchable, but prefer substantive passages.
+                    rank_score *= 0.25
                 results.append(
                     {
                         "title": row["title"],
