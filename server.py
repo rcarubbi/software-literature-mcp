@@ -8,6 +8,7 @@ import math
 import os
 import posixpath
 import re
+import shutil
 import sqlite3
 import time
 import urllib.error
@@ -30,30 +31,51 @@ from pypdf import PdfReader
 
 
 def default_data_dir() -> Path:
-    bundled_data_dir = Path(__file__).resolve().parent / "data"
-    if (bundled_data_dir / "index.sqlite3").is_file():
-        return bundled_data_dir
     if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "software-literature-mcp"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "software-literature-mcp"
+        data_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "software-literature-mcp"
+    else:
+        data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "software-literature-mcp"
+
+    bundled_db = Path(__file__).resolve().parent / "data" / "index.sqlite3"
+    user_db = data_dir / "index.sqlite3"
+    if bundled_db.is_file() and not user_db.exists():
+        data_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(bundled_db, user_db)
+    return data_dir
 
 
 BOOKS_DIR = Path(os.environ.get("BOOKS_DIRECTORY", str(Path.home() / "Books"))).expanduser().resolve()
-DATA_DIR = Path(os.environ.get("LITERATURE_DATA_DIRECTORY", str(default_data_dir()))).expanduser().resolve()
+DATA_DIR = (
+    Path(os.environ["LITERATURE_DATA_DIRECTORY"]).expanduser().resolve()
+    if os.environ.get("LITERATURE_DATA_DIRECTORY")
+    else default_data_dir().resolve()
+)
 DB_PATH = DATA_DIR / "index.sqlite3"
 _BUNDLED_INDEX_EXISTS = (Path(__file__).resolve().parent / "data" / "index.sqlite3").is_file()
 EMBEDDING_PROVIDER = os.environ.get(
-    "EMBEDDING_PROVIDER", "local" if _BUNDLED_INDEX_EXISTS else "openai-compatible"
+    "EMBEDDING_PROVIDER",
+    "local"
+    if _BUNDLED_INDEX_EXISTS and not os.environ.get("EMBEDDING_BASE_URL")
+    else "openai-compatible",
 ).lower()
 EMBEDDING_BASE_URL = os.environ.get(
     "EMBEDDING_BASE_URL",
     "local" if EMBEDDING_PROVIDER == "local" else "https://opencode.ai/inference/openai/v1",
 ).rstrip("/")
 EMBEDDING_URL = f"{EMBEDDING_BASE_URL}/embeddings"
+EMBEDDING_URL = os.environ.get("EMBEDDING_URL", EMBEDDING_URL)
 EMBEDDING_MODEL = os.environ.get(
     "EMBEDDING_MODEL",
     "BAAI/bge-small-en-v1.5" if EMBEDDING_PROVIDER == "local" else "text-embedding-3-small",
 )
+EMBEDDING_API_KEY_HEADER = os.environ.get("EMBEDDING_API_KEY_HEADER", "Authorization")
+EMBEDDING_API_KEY_PREFIX = os.environ.get("EMBEDDING_API_KEY_PREFIX", "Bearer ")
+try:
+    EMBEDDING_EXTRA_PARAMS = json.loads(os.environ.get("EMBEDDING_EXTRA_PARAMS", "{}"))
+except json.JSONDecodeError as error:
+    raise ValueError("EMBEDDING_EXTRA_PARAMS must be a JSON object.") from error
+if not isinstance(EMBEDDING_EXTRA_PARAMS, dict):
+    raise ValueError("EMBEDDING_EXTRA_PARAMS must be a JSON object.")
 EMBEDDING_PRICE_PER_MILLION_TOKENS = float(
     os.environ.get(
         "EMBEDDING_PRICE_PER_MILLION_TOKENS",
@@ -66,7 +88,11 @@ EMBEDDING_PRICE_SOURCE = os.environ.get(
     if EMBEDDING_PROVIDER == "local"
     else "https://opencode.ai/docs/console/models#embedding-pricing",
 )
-EMBEDDING_IDENTITY = f"{EMBEDDING_PROVIDER}|{EMBEDDING_BASE_URL}|{EMBEDDING_MODEL}"
+EMBEDDING_IDENTITY = (
+    f"local|{EMBEDDING_MODEL}"
+    if EMBEDDING_PROVIDER == "local"
+    else f"{EMBEDDING_PROVIDER}|{EMBEDDING_URL}|{EMBEDDING_MODEL}"
+)
 CHUNK_TOKENS = 700
 CHUNK_OVERLAP_TOKENS = 80
 EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "32"))
@@ -152,9 +178,16 @@ def initialize_db(db: sqlite3.Connection) -> None:
     stored_model = db.execute(
         "SELECT value FROM metadata WHERE key='embedding_identity'"
     ).fetchone()
-    if stored_model and stored_model["value"] != EMBEDDING_IDENTITY:
+    stored_identity = stored_model["value"] if stored_model else None
+    legacy_local_identity = (
+        EMBEDDING_PROVIDER == "local"
+        and stored_identity is not None
+        and stored_identity.startswith("local|")
+        and stored_identity.split("|")[-1] == EMBEDDING_MODEL
+    )
+    if stored_identity and stored_identity != EMBEDDING_IDENTITY and not legacy_local_identity:
         raise RuntimeError(
-            f"Index uses {stored_model['value']}; configured embeddings are {EMBEDDING_IDENTITY}. "
+            f"Index uses {stored_identity}; configured embeddings are {EMBEDDING_IDENTITY}. "
             "A different provider or model needs a separate index."
         )
     db.execute(
@@ -209,14 +242,19 @@ def request_embeddings(texts: list[str]) -> tuple[list[list[float]], int]:
         )
 
     payload = json.dumps(
-        {"model": EMBEDDING_MODEL, "input": texts, "encoding_format": "float"}
+        {
+            **EMBEDDING_EXTRA_PARAMS,
+            "model": EMBEDDING_MODEL,
+            "input": texts,
+            "encoding_format": "float",
+        }
     ).encode("utf-8")
     for attempt in range(MAX_EMBEDDING_RETRIES):
         request = urllib.request.Request(
             EMBEDDING_URL,
             data=payload,
             headers={
-                "Authorization": f"Bearer {key}",
+                EMBEDDING_API_KEY_HEADER: f"{EMBEDDING_API_KEY_PREFIX}{key}",
                 "Content-Type": "application/json",
             },
             method="POST",

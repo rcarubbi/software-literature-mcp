@@ -1,3 +1,5 @@
+import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +12,9 @@ class LiteratureTests(unittest.TestCase):
     @patch.dict("os.environ", {"EMBEDDING_API_KEY": "test-key"})
     @patch("server.EMBEDDING_PROVIDER", "openai-compatible")
     @patch("server.EMBEDDING_URL", "https://example.test/embeddings")
+    @patch("server.EMBEDDING_API_KEY_HEADER", "api-key")
+    @patch("server.EMBEDDING_API_KEY_PREFIX", "")
+    @patch("server.EMBEDDING_EXTRA_PARAMS", {"dimensions": 384})
     @patch("server.urllib.request.urlopen")
     def test_embedding_response_without_indices_preserves_order(self, urlopen):
         response = MagicMock()
@@ -23,6 +28,12 @@ class LiteratureTests(unittest.TestCase):
 
         self.assertEqual(vectors, [[1, 0], [0, 1]])
         self.assertEqual(tokens, 7)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            {name.lower(): value for name, value in request.header_items()}["api-key"],
+            "test-key",
+        )
+        self.assertEqual(json.loads(request.data)["dimensions"], 384)
 
     def test_chunking_respects_token_limit_and_keeps_location(self):
         source = " ".join(f"design{i}" for i in range(1700))
@@ -99,6 +110,41 @@ class LiteratureTests(unittest.TestCase):
                             "SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH 'Refactoring'"
                         ).fetchone()[0],
                         1,
+                    )
+            finally:
+                server.DATA_DIR, server.DB_PATH = original_data_dir, original_db_path
+
+    @patch("server.EMBEDDING_PROVIDER", "local")
+    @patch("server.EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+    @patch("server.EMBEDDING_IDENTITY", "local|BAAI/bge-small-en-v1.5")
+    def test_legacy_local_index_identity_is_migrated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            original_data_dir, original_db_path = server.DATA_DIR, server.DB_PATH
+            try:
+                server.DATA_DIR = Path(temp)
+                server.DB_PATH = Path(temp) / "index.sqlite3"
+                legacy_db = sqlite3.connect(server.DB_PATH)
+                try:
+                    legacy_db.execute(
+                        "CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+                    )
+                    legacy_db.execute(
+                        "INSERT INTO metadata VALUES (?, ?)",
+                        (
+                            "embedding_identity",
+                            "local|https://opencode.ai/inference/openai/v1|BAAI/bge-small-en-v1.5",
+                        ),
+                    )
+                    legacy_db.commit()
+                finally:
+                    legacy_db.close()
+
+                with server.connect_db() as db:
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT value FROM metadata WHERE key='embedding_identity'"
+                        ).fetchone()["value"],
+                        "local|BAAI/bge-small-en-v1.5",
                     )
             finally:
                 server.DATA_DIR, server.DB_PATH = original_data_dir, original_db_path

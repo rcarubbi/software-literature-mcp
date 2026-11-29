@@ -1,14 +1,14 @@
 # Software Literature MCP
 
-Local MCP server for indexing and searching technical books (PDF/EPUB) with hybrid semantic and full-text search. Source books remain on your machine. The prebuilt index is included in this repository; new text sent for embeddings goes to your configured provider.
+Local MCP server for indexing and searching technical books (PDF/EPUB) with hybrid semantic and full-text search. Source books remain on your machine. The repository includes a prebuilt index of 29 well-known software books, including *Clean Architecture*, *Clean Code*, *Design Patterns*, *Designing Data-Intensive Applications*, *Domain-Driven Design*, and *Refactoring*.
 
-The prebuilt local index is stored at `data/index.sqlite3` with Git LFS. Install Git LFS before cloning (`git lfs install`); regular clone then downloads the index. When this database is present, the server defaults to its local FastEmbed model and bundled index, so searching does not require reindexing. `LITERATURE_DATA_DIRECTORY` can override the index location.
+The index is stored at `data/index.sqlite3` with Git LFS. Install Git LFS before cloning (`git lfs install`); a regular clone then downloads it. On first run, the server copies this bundled index to the user's writable data directory and searches it with the matching local FastEmbed model—no reindexing needed. `LITERATURE_DATA_DIRECTORY` can override the writable index location.
 
 ## Requirements
 
 - Python 3.11+
-- An OpenAI-compatible embeddings API, or the optional local FastEmbed backend
-- Provider API key (only for an API-backed embedding provider)
+- Python packages from `requirements.txt`
+- An API key only if indexing with a hosted embeddings provider
 
 ## Install
 
@@ -24,35 +24,57 @@ Activate the virtual environment, then:
 python -m pip install -r requirements.txt
 ```
 
-Put PDF/EPUB files under `~/Books` (or configure `BOOKS_DIRECTORY`). Set `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, and `EMBEDDING_MODEL` for your provider. Defaults target OpenCode Console and `text-embedding-3-small`.
+## Index your own books
 
-For no-API-cost local embeddings, set `EMBEDDING_PROVIDER=local`. FastEmbed downloads `BAAI/bge-small-en-v1.5` on first use and runs it on your machine; book text is not sent to an embedding API. Use a separate data directory because each model produces incompatible vectors.
+Put PDF/EPUB files under `~/Books` or set `BOOKS_DIRECTORY`. The server can add your books to a separate index; do not point `LITERATURE_DATA_DIRECTORY` at the tracked `data/` directory. Each index is tied to its embedding provider and model, so use a different data directory when changing them.
 
-For OpenCode Console users, the server can read the `opencode` key from OpenCode's `auth.json` on Windows or macOS/Linux. Alternatively, set `OPENCODE_API_KEY`. For other providers, use `EMBEDDING_API_KEY`; optionally set `OPENCODE_AUTH_PROVIDER` and `OPENCODE_AUTH_FILE` if using a compatible OpenCode auth entry.
+### Local (private, no API charge)
 
-Google Gemini's OpenAI-compatible embeddings endpoint works with `gemini-embedding-001`:
-
-```text
-EMBEDDING_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-EMBEDDING_MODEL=gemini-embedding-001
-OPENCODE_AUTH_PROVIDER=google
-EMBEDDING_PRICE_PER_MILLION_TOKENS=0
-```
-
-Google's free tier has rate limits and may use submitted content to improve its products. Check current terms and quotas before indexing; reduce `EMBEDDING_BATCH_SIZE` (for example, to `16`) to stay below token-per-minute limits. Provider quotas can stop a run before the library is complete.
-
-The local backend avoids cloud rate limits and data sharing.
-
-Example PowerShell:
+FastEmbed downloads `BAAI/bge-small-en-v1.5` on first use and runs locally. Book text is not sent to an embedding service.
 
 ```powershell
 $env:BOOKS_DIRECTORY = "$HOME\Books"
-$env:EMBEDDING_BASE_URL = "https://opencode.ai/inference/openai/v1"
-$env:EMBEDDING_MODEL = "text-embedding-3-small"
-$env:EMBEDDING_API_KEY = "your-provider-key"
+$env:LITERATURE_DATA_DIRECTORY = "$HOME\.local\share\software-literature-mcp\my-library"
+$env:EMBEDDING_PROVIDER = "local"
+$env:EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 ```
 
-Do not commit API keys. Any text submitted for indexing or search is sent to the configured provider for embedding; review that provider's privacy and pricing terms.
+### OpenAI
+
+```powershell
+$env:LITERATURE_DATA_DIRECTORY = "$HOME\.local\share\software-literature-mcp\my-openai-library"
+$env:EMBEDDING_PROVIDER = "openai-compatible"
+$env:EMBEDDING_BASE_URL = "https://api.openai.com/v1"
+$env:EMBEDDING_MODEL = "text-embedding-3-small"
+$env:EMBEDDING_API_KEY = "your-openai-api-key"
+```
+
+### Google Gemini
+
+Gemini's OpenAI-compatible endpoint works with the same API backend:
+
+```powershell
+$env:LITERATURE_DATA_DIRECTORY = "$HOME\.local\share\software-literature-mcp\my-gemini-library"
+$env:EMBEDDING_PROVIDER = "openai-compatible"
+$env:EMBEDDING_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+$env:EMBEDDING_MODEL = "gemini-embedding-001"
+$env:EMBEDDING_API_KEY = "your-gemini-api-key"
+```
+
+### OpenCode Console
+
+```powershell
+$env:LITERATURE_DATA_DIRECTORY = "$HOME\.local\share\software-literature-mcp\my-opencode-library"
+$env:EMBEDDING_PROVIDER = "openai-compatible"
+$env:EMBEDDING_BASE_URL = "https://opencode.ai/inference/openai/v1"
+$env:EMBEDDING_MODEL = "text-embedding-3-small"
+```
+
+Set `OPENCODE_API_KEY`, or let the server read the OpenCode provider credential from `auth.json`.
+
+Any provider with an OpenAI-compatible embeddings endpoint can use this backend by setting its URL, model, and API key. `EMBEDDING_URL` can override the default `{EMBEDDING_BASE_URL}/embeddings` path. `EMBEDDING_API_KEY_HEADER` and `EMBEDDING_API_KEY_PREFIX` customize authentication headers; `EMBEDDING_EXTRA_PARAMS` adds provider-specific JSON request parameters (for example, dimensions). Native APIs with a different request/response format need a provider adapter; they are not automatically compatible.
+
+The `index_books` tool can estimate, index, and report status for your library. Run an estimate first, then execute with an explicit cost ceiling. Batch size is configurable with `EMBEDDING_BATCH_SIZE`. Keep API keys out of committed files. Hosted providers receive text for embedding; review their pricing, quotas, and data-use terms.
 
 ## OpenCode MCP configuration
 
@@ -96,11 +118,11 @@ OpenCode skills directory (for example,
 the indexed books during software-development work. Ensure the MCP server name
 is `software-literature`, so the skill's tool reference resolves correctly.
 
-Cost estimate uses `EMBEDDING_PRICE_PER_MILLION_TOKENS` (default `$0.02`, OpenCode Console `text-embedding-3-small`). Set it to your provider's price; set to `0` for a free/local endpoint. The ceiling is a guard, not a guarantee of provider billing.
+Cost estimate uses `EMBEDDING_PRICE_PER_MILLION_TOKENS` (default `$0` for local embeddings; `$0.02` for the OpenCode-compatible API default). Set it to your provider's price. The ceiling is a guard, not a guarantee of provider billing.
 
-When a bundled `data/index.sqlite3` exists, the server uses it; otherwise the index defaults to the OS user data directory. Override with `LITERATURE_DATA_DIRECTORY`. An index is tied to its embedding provider and model; use a separate data directory when changing either.
+The bundled index is copied to the OS user data directory on first run; `LITERATURE_DATA_DIRECTORY` overrides the writable location. An index is tied to its embedding provider and model; use a separate data directory when changing either.
 
-`EMBEDDING_PROVIDER` is `openai-compatible` (default) or `local`. `EMBEDDING_BATCH_SIZE` controls the number of chunks per embedding batch (default `32`).
+`EMBEDDING_PROVIDER` is `local` for FastEmbed or `openai-compatible` for hosted compatible APIs. `EMBEDDING_BATCH_SIZE` controls the number of chunks per embedding batch (default `32`).
 
 ## Test
 
